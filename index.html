@@ -189,6 +189,19 @@
       padding-bottom: 8px;
     }
 
+    /* 自動で0に戻る時間 */
+    .auto-reset { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .auto-options { display: flex; gap: 8px; }
+    .auto-options button {
+      min-width: 72px;
+      min-height: 44px;
+      background: #21262d;
+      color: #7d8590;
+      border: 1px solid #30363d;
+      touch-action: manipulation;
+    }
+    .auto-options button.selected { background: #14304f; border-color: #58a6ff; color: #e6edf3; }
+
     /* Buttons */
     .buttons { display: flex; gap: 12px; }
 
@@ -382,6 +395,15 @@
     </div>
   </div>
 
+  <div class="auto-reset">
+    <div class="picker-label">自動で0に戻る</div>
+    <div class="auto-options" id="autoOptions">
+      <button data-sec="20" onclick="setAutoReset(20)">20秒</button>
+      <button data-sec="25" onclick="setAutoReset(25)">25秒</button>
+      <button data-sec="0" onclick="setAutoReset(0)">なし</button>
+    </div>
+  </div>
+
   <div class="buttons">
     <button class="btn-mic" id="btnMic" onclick="toggleMic()">マイク ON</button>
     <button class="btn-start" onclick="startTimer()">スタート</button>
@@ -423,7 +445,7 @@
 
   <script>
     // ── 版（どの版が動いているか画面とログで確認するため。更新したら書き換える） ──
-    const APP_VERSION = '11/12c';
+    const APP_VERSION = '12/01';
 
     // ── 端末の種類（ログで端末を区別するため。iPadのSafariはMacと名乗るのでタッチ有無で判定） ──
     const DEVICE = (() => {
@@ -686,6 +708,35 @@
       return pickerValue;
     }
 
+    // ── 自動で0に戻る（ストップの声を拾えなかった時に、数え続けないようにする） ──
+    const AUTO_CHOICES = [20, 25, 0]; // 0 = なし
+    let autoResetSec = 20;
+    try {
+      const saved = localStorage.getItem('autoResetSec');
+      if (saved !== null && AUTO_CHOICES.includes(Number(saved))) autoResetSec = Number(saved);
+    } catch (_) {}
+
+    function setAutoReset(sec) {
+      autoResetSec = sec;
+      try { localStorage.setItem('autoResetSec', String(sec)); } catch (_) {}
+      renderAutoReset();
+    }
+
+    function renderAutoReset() {
+      document.querySelectorAll('#autoOptions button').forEach(b => {
+        const on = Number(b.dataset.sec) === autoResetSec;
+        b.classList.toggle('selected', on);
+        b.setAttribute('aria-pressed', on);
+      });
+    }
+
+    // 何秒で戻すか。設定時間のほうが長い時は、最後の数字を言い終わるまで（設定時間+1秒）待つ。
+    function autoResetAt(target) {
+      return autoResetSec ? Math.max(autoResetSec, target + 1) : Infinity;
+    }
+
+    renderAutoReset();
+
     function startTimer(transcript, keyword) {
       getAudioCtx(); // 画面を押した時に音を鳴らせる状態にする
       if (isRunning) return;
@@ -701,7 +752,7 @@
       consumed = lastRaw; // この時点までの認識テキストは使用済み
     }
 
-    function stopTimer(transcript, keyword, isManual) {
+    function stopTimer(transcript, keyword, isManual, isAuto) {
       getAudioCtx(); // 画面を押した時に音を鳴らせる状態にする
       if (!isRunning && startTime === null) return;
       playStopChime();
@@ -716,7 +767,7 @@
       hideFlash();
       setStatus(micActive ? 'listening' : '', micActive ? '音声認識中' : 'マイクを開始してください');
       // ログ送信（手動の場合は最後の認識テキストも記録）
-      const method = isManual ? '手動' : '音声';
+      const method = isAuto ? '自動' : isManual ? '手動' : '音声';
       sendLog('ストップ', transcript || '', keyword || '', method);
       consumed   = lastRaw; // この時点までの認識テキストは使用済み
       lastStopAt = performance.now();
@@ -727,6 +778,11 @@
       const elapsed = (performance.now() - startTime) / 1000;
       const target  = getTarget();
       const sec     = Math.floor(elapsed);
+
+      if (elapsed >= autoResetAt(target)) {
+        stopTimer(lastTranscript, null, false, true);
+        return;
+      }
 
       elapsedDisplay.textContent = elapsed.toFixed(1);
       const offset = CIRCUMFERENCE * (1 - Math.min(elapsed / target, 1));
