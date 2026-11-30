@@ -459,7 +459,7 @@
 
   <script>
     // ── 版（どの版が動いているか画面とログで確認するため。更新したら書き換える） ──
-    const APP_VERSION = '12/01b';
+    const APP_VERSION = '12/01c';
 
     // ── 端末の種類（ログで端末を区別するため。iPadのSafariはMacと名乗るのでタッチ有無で判定） ──
     const DEVICE = (() => {
@@ -630,7 +630,7 @@
 
     function preloadNumbers() {
       for (let i = 1; i <= NUM_MAX; i++) {
-        fetch('audio/' + i + '.m4a')
+        fetch('audio/' + i + '.m4a?v=' + APP_VERSION)
           .then(res => res.ok ? res.arrayBuffer() : Promise.reject())
           .then(buf => { numRaw[i] = buf; decodeNumber(i); })
           .catch(() => {});
