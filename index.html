@@ -189,18 +189,33 @@
       padding-bottom: 8px;
     }
 
-    /* 自動で0に戻る時間 */
-    .auto-reset { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-    .auto-options { display: flex; gap: 8px; }
-    .auto-options button {
-      min-width: 72px;
-      min-height: 44px;
-      background: #21262d;
-      color: #7d8590;
+    /* 20秒で自動的に0に戻るスイッチ */
+    .auto-reset {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      max-width: 420px;
+      min-height: 52px;
+      padding: 10px 16px;
+      background: #161b22;
       border: 1px solid #30363d;
+      border-radius: 10px;
+      color: #7d8590;
+      font-size: 0.875rem;
+      cursor: pointer;
+      user-select: none;
       touch-action: manipulation;
     }
-    .auto-options button.selected { background: #14304f; border-color: #58a6ff; color: #e6edf3; }
+    .switch { position: relative; width: 52px; height: 32px; flex-shrink: 0; }
+    .switch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+    .switch .track { position: absolute; inset: 0; border-radius: 16px; background: #3d444d; transition: background 0.2s; }
+    .switch .track::after {
+      content: ''; position: absolute; top: 3px; left: 3px;
+      width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform 0.2s;
+    }
+    .switch input:checked + .track { background: #238636; }
+    .switch input:checked + .track::after { transform: translateX(20px); }
 
     /* Buttons */
     .buttons { display: flex; gap: 12px; }
@@ -395,15 +410,6 @@
     </div>
   </div>
 
-  <div class="auto-reset">
-    <div class="picker-label">自動で0に戻る</div>
-    <div class="auto-options" id="autoOptions">
-      <button data-sec="20" onclick="setAutoReset(20)">20秒</button>
-      <button data-sec="25" onclick="setAutoReset(25)">25秒</button>
-      <button data-sec="0" onclick="setAutoReset(0)">なし</button>
-    </div>
-  </div>
-
   <div class="buttons">
     <button class="btn-mic" id="btnMic" onclick="toggleMic()">マイク ON</button>
     <button class="btn-start" onclick="startTimer()">スタート</button>
@@ -439,13 +445,21 @@
     </div>
   </div>
 
+  <label class="auto-reset">
+    <span>20秒で自動的に0に戻る</span>
+    <span class="switch">
+      <input type="checkbox" role="switch" id="autoSwitch" onchange="setAutoReset(this.checked)">
+      <span class="track"></span>
+    </span>
+  </label>
+
   <div class="countdown-flash" id="countdownFlash"></div>
 
   <div id="appVersion" style="text-align:center;font-size:11px;color:#888;margin:18px 0 10px;"></div>
 
   <script>
     // ── 版（どの版が動いているか画面とログで確認するため。更新したら書き換える） ──
-    const APP_VERSION = '12/01';
+    const APP_VERSION = '12/01b';
 
     // ── 端末の種類（ログで端末を区別するため。iPadのSafariはMacと名乗るのでタッチ有無で判定） ──
     const DEVICE = (() => {
@@ -709,33 +723,23 @@
     }
 
     // ── 自動で0に戻る（ストップの声を拾えなかった時に、数え続けないようにする） ──
-    const AUTO_CHOICES = [20, 25, 0]; // 0 = なし
-    let autoResetSec = 20;
-    try {
-      const saved = localStorage.getItem('autoResetSec');
-      if (saved !== null && AUTO_CHOICES.includes(Number(saved))) autoResetSec = Number(saved);
-    } catch (_) {}
+    const AUTO_SEC = 20;
+    const autoSwitch = document.getElementById('autoSwitch');
+    let autoResetOn = true;
+    try { autoResetOn = localStorage.getItem('autoResetSec') !== '0'; } catch (_) {} // '0' = オフ
 
-    function setAutoReset(sec) {
-      autoResetSec = sec;
-      try { localStorage.setItem('autoResetSec', String(sec)); } catch (_) {}
-      renderAutoReset();
-    }
-
-    function renderAutoReset() {
-      document.querySelectorAll('#autoOptions button').forEach(b => {
-        const on = Number(b.dataset.sec) === autoResetSec;
-        b.classList.toggle('selected', on);
-        b.setAttribute('aria-pressed', on);
-      });
+    function setAutoReset(on) {
+      autoResetOn = on;
+      try { localStorage.setItem('autoResetSec', on ? String(AUTO_SEC) : '0'); } catch (_) {}
+      autoSwitch.checked = on;
     }
 
     // 何秒で戻すか。設定時間のほうが長い時は、最後の数字を言い終わるまで（設定時間+1秒）待つ。
     function autoResetAt(target) {
-      return autoResetSec ? Math.max(autoResetSec, target + 1) : Infinity;
+      return autoResetOn ? Math.max(AUTO_SEC, target + 1) : Infinity;
     }
 
-    renderAutoReset();
+    autoSwitch.checked = autoResetOn;
 
     function startTimer(transcript, keyword) {
       getAudioCtx(); // 画面を押した時に音を鳴らせる状態にする
