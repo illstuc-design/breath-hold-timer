@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>息止めタイマー</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Helvetica Neue', Arial, sans-serif;
+      background: #0d1117;
+      color: #e6edf3;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 28px;
+      padding: 24px;
+    }
+
+    h1 {
+      font-size: 1.2rem;
+      font-weight: 400;
+      color: #7d8590;
+      letter-spacing: 0.1em;
+    }
+
+    /* Timer display */
+    .timer-ring {
+      position: relative;
+      width: 260px;
+      height: 260px;
+    }
+
+    .timer-ring svg { transform: rotate(-90deg); }
+
+    .ring-bg {
+      fill: none;
+      stroke: #21262d;
+      stroke-width: 12;
+    }
+
+    .ring-progress {
+      fill: none;
+      stroke: #58a6ff;
+      stroke-width: 12;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 0.1s linear, stroke 0.3s;
+    }
+
+    .ring-progress.warning { stroke: #f78166; }
+
+    .timer-center {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+    }
+
+    .elapsed {
+      font-size: 4rem;
+      font-weight: 200;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .elapsed-label { font-size: 0.75rem; color: #7d8590; margin-top: 4px; letter-spacing: 0.05em; }
+
+    /* Status */
+    .status-area {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      min-height: 56px;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #3d444d;
+      transition: background 0.3s;
+    }
+
+    .status-dot.listening { background: #3fb950; animation: pulse 1.5s infinite; }
+    .status-dot.running   { background: #58a6ff; animation: pulse 0.8s infinite; }
+    .status-dot.error     { background: #f78166; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    .status-text { font-size: 0.875rem; color: #7d8590; }
+    .transcript { font-size: 0.8rem; color: #4c5159; max-width: 280px; text-align: center; min-height: 1.2em; }
+
+    /* Picker */
+    .picker-section {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .picker-label {
+      font-size: 0.75rem;
+      color: #7d8590;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .picker-wrap {
+      position: relative;
+      width: 130px;
+      height: 160px;
+    }
+
+    .picker-wrap::before,
+    .picker-wrap::after {
+      content: '';
+      position: absolute;
+      left: 0; right: 0;
+      height: 56px;
+      z-index: 2;
+      pointer-events: none;
+    }
+    .picker-wrap::before {
+      top: 0;
+      background: linear-gradient(to bottom, #0d1117 0%, transparent 100%);
+    }
+    .picker-wrap::after {
+      bottom: 0;
+      background: linear-gradient(to top, #0d1117 0%, transparent 100%);
+    }
+
+    .picker-highlight {
+      position: absolute;
+      top: 50%;
+      left: 0; right: 0;
+      height: 52px;
+      transform: translateY(-50%);
+      border-top: 1px solid #58a6ff55;
+      border-bottom: 1px solid #58a6ff55;
+      background: #58a6ff0d;
+      border-radius: 8px;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .picker-scroll {
+      height: 100%;
+      overflow-y: scroll;
+      scroll-snap-type: y mandatory;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .picker-scroll::-webkit-scrollbar { display: none; }
+
+    .picker-item {
+      height: 52px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      scroll-snap-align: center;
+      font-size: 2rem;
+      font-weight: 200;
+      color: #3d444d;
+      cursor: pointer;
+      user-select: none;
+      transition: color 0.15s;
+      gap: 4px;
+    }
+
+    .picker-item.selected {
+      color: #e6edf3;
+      font-size: 2.6rem;
+    }
+
+    .picker-item .unit {
+      font-size: 0.85rem;
+      color: #7d8590;
+      align-self: flex-end;
+      padding-bottom: 8px;
+    }
+
+    /* 20秒で自動的に0に戻るスイッチ */
+    .auto-reset {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      max-width: 420px;
+      min-height: 52px;
+      padding: 10px 16px;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      color: #7d8590;
+      font-size: 0.875rem;
+      cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
+    }
+    .switch { position: relative; width: 52px; height: 32px; flex-shrink: 0; }
+    .switch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+    .switch .track { position: absolute; inset: 0; border-radius: 16px; background: #3d444d; transition: background 0.2s; }
+    .switch .track::after {
+      content: ''; position: absolute; top: 3px; left: 3px;
+      width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform 0.2s;
+    }
+    .switch input:checked + .track { background: #238636; }
+    .switch input:checked + .track::after { transform: translateX(20px); }
+
+    /* お使いになる前に */
+    .about-link { background: none; color: #7d8590; font-size: 0.8rem; text-decoration: underline; }
+    .notice { position: fixed; inset: 0; z-index: 20; background: #0d1117ee; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .notice[hidden] { display: none; }
+    .notice-box { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 24px; max-width: 420px; display: flex; flex-direction: column; gap: 16px; }
+    .notice-box h2 { font-size: 1.1rem; }
+    .notice-box ul { padding-left: 1.2em; line-height: 1.7; font-size: 0.95rem; }
+    .notice-box button { min-height: 48px; font-size: 1rem; }
+
+    /* Buttons */
+    .buttons { display: flex; gap: 12px; }
+
+    button {
+      padding: 10px 24px;
+      border-radius: 8px;
+      border: none;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+
+    button:active { transform: scale(0.97); }
+
+    .btn-start { background: #238636; color: #fff; }
+    .btn-stop  { background: #da3633; color: #fff; }
+
+    .btn-mic {
+      background: #21262d;
+      color: #e6edf3;
+      border: 1px solid #30363d;
+    }
+
+    .btn-mic.active {
+      background: #1c3f1e;
+      border-color: #3fb950;
+      color: #3fb950;
+    }
+
+    /* Keyword editor */
+    .keyword-section {
+      width: 100%;
+      max-width: 420px;
+    }
+
+    .keyword-toggle {
+      width: 100%;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 12px 16px;
+      color: #7d8590;
+      font-size: 0.875rem;
+      cursor: pointer;
+      text-align: left;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .keyword-toggle:active { transform: scale(0.99); }
+
+    .keyword-toggle .arrow { transition: transform 0.2s; }
+    .keyword-toggle.open .arrow { transform: rotate(180deg); }
+
+    .keyword-panel {
+      display: none;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-top: none;
+      border-radius: 0 0 10px 10px;
+      padding: 16px;
+      gap: 16px;
+      flex-direction: column;
+    }
+
+    .keyword-panel.open { display: flex; }
+
+    .kw-group h3 {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 10px;
+    }
+
+    .kw-group.start h3 { color: #3fb950; }
+    .kw-group.stop  h3 { color: #f78166; }
+
+    .tag-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+      min-height: 28px;
+    }
+
+    .tag {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+    }
+
+    .tag-remove {
+      background: none;
+      border: none;
+      color: #7d8590;
+      cursor: pointer;
+      padding: 0;
+      font-size: 0.9rem;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+    }
+
+    .tag-remove:hover { color: #f78166; }
+    .tag-remove:active { transform: none; }
+
+    .kw-add {
+      display: flex;
+      gap: 8px;
+    }
+
+    .kw-add input {
+      flex: 1;
+      padding: 6px 10px;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #e6edf3;
+      font-size: 0.85rem;
+    }
+
+    .kw-add input:focus { outline: none; border-color: #58a6ff; }
+
+    .kw-add button {
+      padding: 6px 14px;
+      font-size: 0.85rem;
+      background: #21262d;
+      border: 1px solid #30363d;
+      color: #e6edf3;
+      border-radius: 6px;
+    }
+
+    .kw-add button:hover { border-color: #58a6ff; }
+
+    /* Countdown overlay */
+    .countdown-flash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 8rem;
+      font-weight: 100;
+      color: #fff;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.1s;
+      background: rgba(88, 166, 255, 0.08);
+    }
+
+    .countdown-flash.show  { opacity: 1; }
+    .countdown-flash.last  { color: #f78166; background: rgba(247, 129, 102, 0.1); }
+  </style>
+</head>
+<body>
+
+  <h1>BREATH HOLD TIMER</h1>
+
+  <div class="timer-ring">
+    <svg width="260" height="260" viewBox="0 0 260 260">
+      <circle class="ring-bg" cx="130" cy="130" r="114"/>
+      <circle class="ring-progress" id="ringProgress" cx="130" cy="130" r="114"
+        stroke-dasharray="716.28" stroke-dashoffset="716.28"/>
+    </svg>
+    <div class="timer-center">
+      <div class="elapsed" id="elapsedDisplay">0.0</div>
+      <div class="elapsed-label">秒</div>
+    </div>
+  </div>
+
+  <div class="status-area">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <div class="status-dot" id="statusDot"></div>
+      <div class="status-text" id="statusText">マイクを開始してください</div>
+    </div>
+    <div class="transcript" id="transcriptDisplay"></div>
+  </div>
+
+  <div class="picker-section">
+    <div class="picker-label">設定時間</div>
+    <div class="picker-wrap">
+      <div class="picker-highlight"></div>
+      <div class="picker-scroll" id="pickerScroll"></div>
+    </div>
+  </div>
+
+  <div class="buttons">
+    <button class="btn-mic" id="btnMic" onclick="toggleMic()">マイク ON</button>
+    <button class="btn-start" onclick="startTimer()">スタート</button>
+    <button class="btn-stop" onclick="stopTimer(lastTranscript, null, true)">ストップ</button>
+  </div>
+
+  <!-- Keyword editor -->
+  <div class="keyword-section">
+    <button class="keyword-toggle" id="kwToggle" onclick="toggleKeywordPanel()">
+      <span>音声キーワードを設定</span>
+      <span class="arrow">▼</span>
+    </button>
+    <div class="keyword-panel" id="kwPanel">
+
+      <div class="kw-group start">
+        <h3>スタート</h3>
+        <div class="tag-list" id="startTags"></div>
+        <div class="kw-add">
+          <input type="text" id="startInput" placeholder="キーワードを追加" onkeydown="if(event.key==='Enter')addKeyword('start')">
+          <button onclick="addKeyword('start')">追加</button>
+        </div>
+      </div>
+
+      <div class="kw-group stop">
+        <h3>ストップ</h3>
+        <div class="tag-list" id="stopTags"></div>
+        <div class="kw-add">
+          <input type="text" id="stopInput" placeholder="キーワードを追加" onkeydown="if(event.key==='Enter')addKeyword('stop')">
+          <button onclick="addKeyword('stop')">追加</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <label class="auto-reset">
+    <span>20秒で自動的に0に戻る</span>
+    <span class="switch">
+      <input type="checkbox" role="switch" id="autoSwitch" onchange="setAutoReset(this.checked)">
+      <span class="track"></span>
+    </span>
+  </label>
+
+  <div class="countdown-flash" id="countdownFlash"></div>
+
+  <button class="about-link" onclick="showNotice()">お使いになる前に</button>
+
+  <div class="notice" id="notice" hidden>
+    <div class="notice-box">
+      <h2>お使いになる前に</h2>
+      <ul>
+        <li>医療機器ではありません。照射の判断は、装置と目で確かめてください。</li>
+        <li>自己責任で使ってください。修正や問い合わせ対応はしません。</li>
+        <li>声の聞き取りは端末の機能です。音声がAppleやGoogleに送られることがあるので、近くで患者さんの名前を言わないでください。</li>
+      </ul>
+      <button class="btn-start" onclick="agreeNotice()">わかりました</button>
+    </div>
+  </div>
+
+  <div id="appVersion" style="text-align:center;font-size:11px;color:#888;margin:18px 0 10px;"></div>
+
+  <script>
+    // ── 版（どの版が動いているか画面とログで確認するため。更新したら書き換える） ──
+    const APP_VERSION = '配布版 1.0';
+
+    // ── 端末の種類（ログで端末を区別するため。iPadのSafariはMacと名乗るのでタッチ有無で判定） ──
+    const DEVICE = (() => {
+      const ua = navigator.userAgent;
+      if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iPad';
+      if (/iPhone/.test(ua)) return 'iPhone';
+      if (/Android/.test(ua)) return 'Android';
+      return 'PC';
+    })();
+    document.getElementById('appVersion').textContent = APP_VERSION + '（' + DEVICE + '）';
+
+    // ── Defaults ─────────────────────────────────────────────────────────────
+    const DEFAULT_START = ['息止めて', '息を止めて', '止めて', '息止めます', '息を止めてください', '息を止めます'];
+    const DEFAULT_STOP  = ['楽にして', '楽にします', '楽にどうぞ', '楽に', 'ストップ'];
+
+    // ── Keywords (localStorage) ───────────────────────────────────────────────
+    function loadKeywords() {
+      try {
+        const s = localStorage.getItem('startKeywords');
+        const t = localStorage.getItem('stopKeywords');
+        startKeywords = s ? JSON.parse(s) : [...DEFAULT_START];
+        stopKeywords  = t ? JSON.parse(t) : [...DEFAULT_STOP];
+      } catch (_) {
+        startKeywords = [...DEFAULT_START];
+        stopKeywords  = [...DEFAULT_STOP];
+      }
+    }
+
+    function saveKeywords() {
+      localStorage.setItem('startKeywords', JSON.stringify(startKeywords));
+      localStorage.setItem('stopKeywords',  JSON.stringify(stopKeywords));
+    }
+
+    let startKeywords = [];
+    let stopKeywords  = [];
+    loadKeywords();
+
+    // ── Keyword UI ────────────────────────────────────────────────────────────
+    function renderTags() {
+      renderTagList('startTags', startKeywords, 'start');
+      renderTagList('stopTags',  stopKeywords,  'stop');
+    }
+
+    function renderTagList(containerId, keywords, type) {
+      const container = document.getElementById(containerId);
+      container.innerHTML = '';
+      keywords.forEach((kw, i) => {
+        const tag = document.createElement('div');
+        tag.className = 'tag';
+        tag.innerHTML = `<span>${kw}</span><button class="tag-remove" onclick="removeKeyword('${type}',${i})" title="削除">✕</button>`;
+        container.appendChild(tag);
+      });
+    }
+
+    function addKeyword(type) {
+      const input = document.getElementById(type === 'start' ? 'startInput' : 'stopInput');
+      const val   = input.value.trim();
+      if (!val) return;
+      if (type === 'start') {
+        if (!startKeywords.includes(val)) startKeywords.push(val);
+      } else {
+        if (!stopKeywords.includes(val)) stopKeywords.push(val);
+      }
+      input.value = '';
+      saveKeywords();
+      renderTags();
+    }
+
+    function removeKeyword(type, index) {
+      if (type === 'start') startKeywords.splice(index, 1);
+      else                  stopKeywords.splice(index, 1);
+      saveKeywords();
+      renderTags();
+    }
+
+    function toggleKeywordPanel() {
+      const btn   = document.getElementById('kwToggle');
+      const panel = document.getElementById('kwPanel');
+      btn.classList.toggle('open');
+      panel.classList.toggle('open');
+    }
+
+    renderTags();
+
+    // ── State ─────────────────────────────────────────────────────────────────
+    let isRunning = false;
+    let startTime = null;
+    let rafId     = null;
+    let announcedSeconds = new Set();
+    let micActive = false;
+    let lastTranscript = ''; // 最後に認識したテキストを保持
+    let lastRaw   = '';      // 直近に受け取った認識テキスト（そのまま）
+    let consumed  = '';      // すでに判定に使った認識テキスト（スタート/ストップした時点のもの）
+    let lastStopAt = 0;      // 直近のストップ時刻（直後の誤スタート防止）
+
+    // ※「はい止めます」はスタート後の声かけ（止める合図ではない）。11/11版で補助の合図にして4秒で止まったので廃止。
+    let recognition = null;
+    let lastRestartAt = 0;   // 最後に認識を作り直した時刻
+    let restartReason = '';  // 作り直した理由（ログ用）
+
+    const CIRCUMFERENCE = 2 * Math.PI * 114;
+
+    // ── DOM ───────────────────────────────────────────────────────────────────
+    const elapsedDisplay = document.getElementById('elapsedDisplay');
+    const ringProgress   = document.getElementById('ringProgress');
+    const statusDot      = document.getElementById('statusDot');
+    const statusText     = document.getElementById('statusText');
+    const transcriptDiv  = document.getElementById('transcriptDisplay');
+    const btnMic         = document.getElementById('btnMic');
+    const countdownFlash = document.getElementById('countdownFlash');
+
+    // ── Audio Context ─────────────────────────────────────────────────────────
+    let audioCtx = null;
+
+    function getAudioCtx() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      decodeAllNumbers();
+      // iOSはユーザー操作後にresumeが必要
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
+    // スタート時のチャイム：短い上昇2音
+    function playStartChime() {
+      const ctx = getAudioCtx();
+      const now = ctx.currentTime;
+
+      [[880, 0, 0.08], [1320, 0.1, 0.15]].forEach(([freq, delay, dur]) => {
+        const osc  = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type      = 'sine';
+        osc.frequency.setValueAtTime(freq, now + delay);
+        gain.gain.setValueAtTime(0.85, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur + 0.05);
+      });
+    }
+
+    // ストップ時のチャイム：下降2音（スタートの逆）
+    function playStopChime() {
+      const ctx = getAudioCtx();
+      const now = ctx.currentTime;
+
+      [[1320, 0, 0.08], [880, 0.12, 0.2]].forEach(([freq, delay, dur]) => {
+        const osc  = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type      = 'sine';
+        osc.frequency.setValueAtTime(freq, now + delay);
+        gain.gain.setValueAtTime(0.85, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur + 0.05);
+      });
+    }
+
+    // ── 秒数の声（録音した音声ファイルを鳴らす） ─────────────────────────────
+    // iOS 27では「読み上げ機能(speechSynthesis)」を使うと音声認識が聞こえなくなり、
+    // 逆に音声認識を作り直すと読み上げの声が消える。両立できないので読み上げ機能は一切使わない。
+    // 数字の声は audio/1.m4a〜30.m4a を、チャイムと同じ仕組み(Web Audio)で鳴らす。
+    const NUM_MAX    = 30;
+    const numRaw     = {};  // 読み込んだままの音声データ
+    const numBuffers = {};  // すぐ鳴らせる形にしたもの
+
+    function preloadNumbers() {
+      for (let i = 1; i <= NUM_MAX; i++) {
+        fetch('audio/' + i + '.m4a?v=' + APP_VERSION)
+          .then(res => res.ok ? res.arrayBuffer() : Promise.reject())
+          .then(buf => { numRaw[i] = buf; decodeNumber(i); })
+          .catch(() => {});
+      }
+    }
+
+    function decodeNumber(i) {
+      if (!audioCtx || !numRaw[i] || numBuffers[i]) return;
+      try {
+        audioCtx.decodeAudioData(numRaw[i].slice(0), buf => { numBuffers[i] = buf; }, () => {});
+      } catch (_) {}
+    }
+
+    function decodeAllNumbers() {
+      for (let i = 1; i <= NUM_MAX; i++) decodeNumber(i);
+    }
+
+    function speak(num, isLast) {
+      const ctx = getAudioCtx();
+      const buf = numBuffers[num];
+      if (buf) {
+        const src  = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        src.buffer = buf;
+        gain.gain.value = 1.0;
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        src.start();
+      } else {
+        // 音声ファイルがまだ読み込めていない時は「ピッ」（最後は長め）で代用
+        const now  = ctx.currentTime;
+        const dur  = isLast ? 0.5 : 0.12;
+        const osc  = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(isLast ? 1320 : 1100, now);
+        gain.gain.setValueAtTime(0.85, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.start(now);
+        osc.stop(now + dur + 0.05);
+      }
+    }
+
+    preloadNumbers();
+
+    // ── Timer ─────────────────────────────────────────────────────────────────
+    // ── Picker ────────────────────────────────────────────────────────────────
+    const PICKER_MIN = 1, PICKER_MAX = 30, PICKER_DEFAULT = 10;
+    const ITEM_H = 52;
+    let pickerValue = PICKER_DEFAULT;
+
+    function initPicker() {
+      const scroll = document.getElementById('pickerScroll');
+      scroll.innerHTML = '';
+
+      // 上パディング
+      const topPad = document.createElement('div');
+      topPad.style.height = ITEM_H + 'px';
+      scroll.appendChild(topPad);
+
+      for (let i = PICKER_MIN; i <= PICKER_MAX; i++) {
+        const div = document.createElement('div');
+        div.className = 'picker-item' + (i === PICKER_DEFAULT ? ' selected' : '');
+        div.dataset.value = i;
+        div.innerHTML = `${i}<span class="unit">秒</span>`;
+        scroll.appendChild(div);
+      }
+
+      // 下パディング
+      const botPad = document.createElement('div');
+      botPad.style.height = ITEM_H + 'px';
+      scroll.appendChild(botPad);
+
+      // デフォルト位置
+      scroll.scrollTop = (PICKER_DEFAULT - PICKER_MIN) * ITEM_H;
+
+      scroll.addEventListener('scroll', () => {
+        const idx = Math.round(scroll.scrollTop / ITEM_H);
+        pickerValue = idx + PICKER_MIN;
+        document.querySelectorAll('.picker-item').forEach((el, i) => {
+          el.classList.toggle('selected', i === idx);
+        });
+      });
+    }
+
+    function getTarget() {
+      return pickerValue;
+    }
+
+    // ── 自動で0に戻る（ストップの声を拾えなかった時に、数え続けないようにする） ──
+    const AUTO_SEC = 20;
+    const autoSwitch = document.getElementById('autoSwitch');
+    let autoResetOn = true;
+    try { autoResetOn = localStorage.getItem('autoResetSec') !== '0'; } catch (_) {} // '0' = オフ
+
+    function setAutoReset(on) {
+      autoResetOn = on;
+      try { localStorage.setItem('autoResetSec', on ? String(AUTO_SEC) : '0'); } catch (_) {}
+      autoSwitch.checked = on;
+    }
+
+    // 何秒で戻すか。設定時間のほうが長い時は、最後の数字を言い終わるまで（設定時間+1秒）待つ。
+    function autoResetAt(target) {
+      return autoResetOn ? Math.max(AUTO_SEC, target + 1) : Infinity;
+    }
+
+    autoSwitch.checked = autoResetOn;
+
+    function startTimer(transcript, keyword) {
+      getAudioCtx(); // 画面を押した時に音を鳴らせる状態にする
+      if (isRunning) return;
+      isRunning        = true;
+      startTime        = performance.now();
+      announcedSeconds = new Set();
+      setStatus('running', '息止め中…');
+      playStartChime();
+      loop();
+      consumed = lastRaw; // この時点までの認識テキストは使用済み
+    }
+
+    function stopTimer(transcript, keyword, isManual, isAuto) {
+      getAudioCtx(); // 画面を押した時に音を鳴らせる状態にする
+      if (!isRunning && startTime === null) return;
+      playStopChime();
+      isRunning = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId     = null;
+      startTime = null;
+      announcedSeconds = new Set();
+      elapsedDisplay.textContent = '0.0';
+      ringProgress.style.strokeDashoffset = CIRCUMFERENCE;
+      ringProgress.classList.remove('warning');
+      hideFlash();
+      setStatus(micActive ? 'listening' : '', micActive ? '音声認識中' : 'マイクを開始してください');
+      consumed   = lastRaw; // この時点までの認識テキストは使用済み
+      lastStopAt = performance.now();
+    }
+
+    function loop() {
+      if (!isRunning) return;
+      const elapsed = (performance.now() - startTime) / 1000;
+      const target  = getTarget();
+      const sec     = Math.floor(elapsed);
+
+      if (elapsed >= autoResetAt(target)) {
+        stopTimer(lastTranscript, null, false, true);
+        return;
+      }
+
+      elapsedDisplay.textContent = elapsed.toFixed(1);
+      const offset = CIRCUMFERENCE * (1 - Math.min(elapsed / target, 1));
+      ringProgress.style.strokeDashoffset = offset;
+      ringProgress.classList.toggle('warning', elapsed >= target - 3);
+
+      if (elapsed >= target - 3 && sec <= target) {
+        if (!announcedSeconds.has(sec)) {
+          announcedSeconds.add(sec);
+          if (sec >= 1) speak(sec, sec === target);
+          showFlash(sec, sec === target);
+        }
+      }
+
+      rafId = requestAnimationFrame(loop);
+    }
+
+    // ── Flash ─────────────────────────────────────────────────────────────────
+    let flashTimeout = null;
+
+    function showFlash(num, isLast) {
+      if (flashTimeout) clearTimeout(flashTimeout);
+      countdownFlash.textContent = num;
+      countdownFlash.classList.toggle('last', isLast);
+      countdownFlash.classList.add('show');
+      flashTimeout = setTimeout(hideFlash, 700);
+    }
+
+    function hideFlash() { countdownFlash.classList.remove('show'); }
+
+    // ── Status ────────────────────────────────────────────────────────────────
+    function setStatus(state, text) {
+      statusDot.className    = 'status-dot ' + (state || '');
+      statusText.textContent = text;
+    }
+
+    // ── Speech Recognition ────────────────────────────────────────────────────
+    function initRecognition() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        setStatus('error', '音声認識非対応のブラウザです (Safari推奨)');
+        return null;
+      }
+
+      const r = new SpeechRecognition();
+      r.lang           = 'ja-JP';
+      r.continuous     = true;
+      r.interimResults = true;
+
+      r.onstart = () => {
+        setStatus(isRunning ? 'running' : 'listening', isRunning ? '息止め中…' : '音声認識中');
+      };
+
+      r.onresult = (e) => {
+        let transcript = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          transcript += e.results[i][0].transcript;
+        }
+        transcriptDiv.textContent = transcript;
+        if (transcript.trim()) lastTranscript = transcript; // 空でないときだけ更新
+        lastRaw = transcript;
+
+        // すでに判定に使った部分（例：スタート時の「止めて」）を除いた、新しく聞こえた部分だけで判定する。
+        // →「止めて…楽にして」が同じ文に入っていても、止める合図を見逃さない／止めた直後に誤スタートしない。
+        const fresh = (consumed && transcript.startsWith(consumed)) ? transcript.slice(consumed.length) : transcript;
+
+        if (!isRunning) {
+          if (performance.now() - lastStopAt > 1500 && matchAny(fresh, startKeywords)) {
+            startTimer(transcript, findKeyword(fresh, startKeywords));
+          }
+        } else if (performance.now() - startTime >= stopGuardMs()) {
+          // スタートの言葉の続きや、画面のカウント読み上げの混入を避けるため、開始直後は止める判定をしない
+          if (matchAny(fresh, stopKeywords)) {
+            stopTimer(transcript, findKeyword(fresh, stopKeywords));
+          }
+        }
+      };
+
+      r.onerror = (e) => {
+        if (recognition !== r) return;
+        if (e.error === 'no-speech' || e.error === 'aborted') return;
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          setStatus('error', 'マイクが許可されていません');
+          return;
+        }
+        setStatus('error', 'エラー: ' + e.error);
+      };
+
+      r.onend = () => {
+        if (recognition !== r) return; // 作り直しで置き換わった古い認識は何もしない
+        if (micActive) restartRecognition(''); // 勝手に止まったら、新しく作り直して聞き続ける
+        else setStatus('', 'マイクを開始してください');
+      };
+
+      return r;
+    }
+
+    // 聞き取りを新しく作り直す（マイクOFF→ONと同じことを自動でやる）。
+    // 前の聞き取りのクセ（固まる・前の言葉が残る）を持ち越さない。
+    function restartRecognition(reason) {
+      if (!micActive) return;
+      const old = recognition;
+      recognition = null;
+      if (old) {
+        old.onstart = old.onresult = old.onerror = old.onend = null;
+        try { old.abort(); } catch (_) {}
+      }
+      consumed = '';
+      lastRaw  = '';
+      transcriptDiv.textContent = '';
+      lastRestartAt = performance.now();
+      if (reason) restartReason = reason;
+      startFresh(0);
+    }
+
+    function startFresh(attempt) {
+      setTimeout(() => {
+        if (!micActive || recognition) return; // 待っている間にマイクOFF／別の作り直し済み
+        const r = initRecognition();
+        if (!r) return;
+        recognition = r;
+        try {
+          r.start();
+        } catch (_) {
+          recognition = null;
+          if (attempt < 5) startFresh(attempt + 1);
+          else setStatus('error', '音声認識を再開できません。マイクOFF→ONしてください');
+        }
+      }, attempt === 0 ? 150 : 300);
+    }
+
+    // 開始から何ミリ秒は「止める」判定をしないか（短い設定でも極端に長くならないよう上限つき）
+    function stopGuardMs() { return Math.min(3000, getTarget() * 400); }
+
+    function matchAny(text, keywords) {
+      return keywords.some(kw => text.includes(kw));
+    }
+
+    function findKeyword(text, keywords) {
+      return keywords.find(kw => text.includes(kw)) || 'なし';
+    }
+
+    function toggleMic() {
+      getAudioCtx(); // 画面を押した時に音を鳴らせる状態にする
+      if (!micActive) {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) { setStatus('error', '音声認識非対応のブラウザです (Safari推奨)'); return; }
+        // 前の版と同じく、ボタンを押したその場で聞き取りを始める（iPadは押した瞬間でないと音の扱いが変わるため）
+        recognition = initRecognition();
+        if (!recognition) return;
+        micActive = true;
+        btnMic.textContent = 'マイク OFF';
+        btnMic.classList.add('active');
+        consumed = ''; lastRaw = '';
+        try { recognition.start(); } catch (_) {}
+      } else {
+        micActive = false;
+        btnMic.textContent = 'マイク ON';
+        btnMic.classList.remove('active');
+        const r = recognition;
+        recognition = null;
+        if (r) { r.onstart = r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch (_) {} }
+        if (!isRunning) setStatus('', 'マイクを開始してください');
+      }
+    }
+
+    // ── お使いになる前に（最初の1回だけ自動で出す） ──
+    function showNotice() { document.getElementById('notice').hidden = false; }
+    function agreeNotice() {
+      document.getElementById('notice').hidden = true;
+      try { localStorage.setItem('bhtShareAgreed', '1'); } catch (_) {}
+    }
+    try { if (localStorage.getItem('bhtShareAgreed') !== '1') showNotice(); } catch (_) { showNotice(); }
+
+    // ── ネットなしでも開けるように、この端末に保存する ──
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+    // ── Init ──────────────────────────────────────────────────────────────────
+    ringProgress.style.strokeDasharray  = CIRCUMFERENCE;
+    ringProgress.style.strokeDashoffset = CIRCUMFERENCE;
+    initPicker();
+  </script>
+</body>
+</html>
